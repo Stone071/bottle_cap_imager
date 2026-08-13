@@ -17,13 +17,27 @@ Additionally, gif_pipeline.py creates many images from a single input with diffe
 
 ## Dependencies
 
+- pip
 - Pillow
 - numpy
 - tqdm
+- drawsvg
+- cairosvg
+
+### Venv Setup
+
+As the number of dependencies has grown and there is no ubunutu package for drawsvg, it would be best practice to create a virtual python environment for execution of these scripts.
+
+Create the virtual environment
+`$ python3 -m venv .venv`
+
+Activate the virtual environment
+`$ source .venv/bin/activate`
 
 ### Acquiring Dependencies
 
-`$ apt install python3-pil python3-numpy python3-tqdm`
+`$ apt install python3-pip`
+`$ pip3 install pillow numpy tqdm cairosvg drawsvg`
 
 ## Usage
 

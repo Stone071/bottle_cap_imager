@@ -20,6 +20,7 @@ import text_inputs as TI
 from lens_class import Lens
 from pathlib import Path
 from tqdm import trange, tqdm
+import drawsvg as dsvg
 
 ### GLOBALS
 RGB_WHITE = (255,255,255)
@@ -73,6 +74,10 @@ def findBestFontSize(imgDraw, circleRad):
             break;
     return i
 
+# Take an RGB tuple an return the hex color string
+def hexColorString(rgb):
+    return ('#{:02x}{:02x}{:02x}'.format(*rgb))
+
 
 ### MAIN ###
 # Inputs:
@@ -85,6 +90,10 @@ def main(inImg, circleRad, coloringBook, verbose):
     circleDiam = int(circleRad*2)
     # Get a 2D array of the pixel (r,g,b) tuples
     imArray = np.asarray(inImg).copy() # copy so not readonly
+    # Establish SVG canvas
+    d = dsvg.Drawing(np.shape(imArray[0]), np.shape(imArray[1]))
+    d.append(dsvg.Rectangle(0,0,np.shape(imArray)[0],np.shape(imArray)[1],
+                            fill=hexColorString(OUT_LENS_FILL_COLOR)))
     # Document the color palette of all colors in the image
     colorPalette, pixUniDims = np.unique(imArray.reshape(-1,3), axis=0, return_counts=True)
     if (verbose): print(f"Color Palette: {colorPalette}")
@@ -103,8 +112,8 @@ def main(inImg, circleRad, coloringBook, verbose):
         for colLens in range(0,numLensCols):
             # 1. Make a view of the pixels in the lensed area
             # pixels will be specified in (row,col) form
-            tlPix = (rowLens*circleDiam+rowOffset, colLens*circleDiam+colOffset)
-            brPix = ((rowLens+1)*circleDiam+rowOffset,(colLens+1)*circleDiam+colOffset)
+            tlPix = (colLens*circleDiam+colOffset,rowLens*circleDiam+rowOffset)
+            brPix = ((colLens+1)*circleDiam+colOffset,(rowLens+1)*circleDiam+rowOffset)
             #print(f"tlPix {tlPix}, brPix {brPix}")
             imArrSection = imArray[tlPix[0]:brPix[0], tlPix[1]:brPix[1]]
 
@@ -118,40 +127,46 @@ def main(inImg, circleRad, coloringBook, verbose):
             lensArr[rowLens, colLens] = Lens(circleRad, tlPix, brPix, sectionMode, modeNum)
 
     # Go ahead and blank the image before recreating it from the lenses
-    imArray[:] = OUT_LENS_FILL_COLOR
-    # Given that all the lenses are the same size, we can just generate the inLens and outLens
-    # masks for one of the lenses and reuse them over and over
-    commonInLensMask = lensArr[0][0].genInLensMask()
-    #commonOutLensMask = lensArr[0][0].genOutLensMask()
-    if (coloringBook): commonPerimeterLensMask = lensArr[0][0].genPerimeterLensMask()
+    #imArray[:] = OUT_LENS_FILL_COLOR
+    ## Given that all the lenses are the same size, we can just generate the inLens and outLens
+    ## masks for one of the lenses and reuse them over and over
+    #commonInLensMask = lensArr[0][0].genInLensMask()
+    ##commonOutLensMask = lensArr[0][0].genOutLensMask()
+    #if (coloringBook): commonPerimeterLensMask = lensArr[0][0].genPerimeterLensMask()
 
     # Now we can go ahead and recolor the image by looking through all the lenses
     print("RECOLORING LENSES...")
     for currLens in tqdm(lensArr.flatten(), disable=verbose):
-        # Go ahead and grab a view of imArray so we can 0 index all our lens masks
-        lensBoxView = imArray[currLens.tlPix[0]:currLens.brPix[0], currLens.tlPix[1]:currLens.brPix[1]]
-        # Consider lensBoxView might be less than the size of a whole lens, and we
-        # need to adjust the lens mask for that.
-        boxViewDims = np.shape(lensBoxView)
-        lensMaskDims = np.shape(commonInLensMask)
-        #print(f"BOX DIMS: {boxViewDims}\nLENS DIMS: {lensMaskDims}")
-        if (boxViewDims[0] == lensMaskDims[0] and boxViewDims[1] == lensMaskDims[1]):
-            adjInLensMask = commonInLensMask
-            #adjOutLensMask = commonOutLensMask
-            if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask
-        else:
-            adjInLensMask = commonInLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
-            #adjOutLensMask = commonOutLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
-            if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
+        ## Go ahead and grab a view of imArray so we can 0 index all our lens masks
+        #lensBoxView = imArray[currLens.tlPix[0]:currLens.brPix[0], currLens.tlPix[1]:currLens.brPix[1]]
+        ## Consider lensBoxView might be less than the size of a whole lens, and we
+        ## need to adjust the lens mask for that.
+        #boxViewDims = np.shape(lensBoxView)
+        #lensMaskDims = np.shape(commonInLensMask)
+        ##print(f"BOX DIMS: {boxViewDims}\nLENS DIMS: {lensMaskDims}")
+        #if (boxViewDims[0] == lensMaskDims[0] and boxViewDims[1] == lensMaskDims[1]):
+        #    adjInLensMask = commonInLensMask
+        #    #adjOutLensMask = commonOutLensMask
+        #    if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask
+        #else:
+        #    adjInLensMask = commonInLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
+        #    #adjOutLensMask = commonOutLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
+        #    if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
 
         # Mask by what's in the lens and recolor
-        if(coloringBook):
-            # Make everything white except the lens perimeter
-            #lensBoxView[adjInLensMask | adjOutLensMask] = OUT_LENS_FILL_COLOR
-            lensBoxView[adjPerimeterLensMask] = RGB_BLACK
-        else:    
-            # Everything outside the lens is fill color
-            lensBoxView[adjInLensMask] = currLens.fillColor
+        #if(coloringBook):
+        #    # Make everything white except the lens perimeter
+        #    #lensBoxView[adjInLensMask | adjOutLensMask] = OUT_LENS_FILL_COLOR
+        #    lensBoxView[adjPerimeterLensMask] = RGB_BLACK
+        #else:    
+        #    # Everything in the lens is fill color
+        #    lensBoxView[adjInLensMask] = currLens.fillColor
+        x = currLens.tlPix[0]+currLens.radius
+        y = currLens.tlPix[1]+currLens.radius
+        strokeCol = 'black' if (coloringBook) else 'none'
+        # SOMETHING IS WRONG WITH Y AND X REVERSED
+        d.append(dsvg.Circle(y,x,currLens.radius,fill=hexColorString(currLens.fillColor), 
+                             stroke_width=currLens.perimeterWidth, stroke=strokeCol))
 
     # If doing a coloring book image, add the key row at the bottom
     # and then label the lenses with numbers
@@ -204,6 +219,7 @@ def main(inImg, circleRad, coloringBook, verbose):
         # Update imArray to include all the annotation
         imArray = np.asarray(imgForText).copy()
 
+    d.save_svg('example.svg')
     return imArray
 
 # For execution as main module
