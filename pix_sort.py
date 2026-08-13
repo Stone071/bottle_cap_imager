@@ -27,12 +27,13 @@ def resetGlobals():
 
 # Go through global COLOR_MAP, assign all indices within threshold of [R,G,B] to [R,G,B]
 def updateColorMap(R,G,B, threshold):
-    rMin = (R - threshold) if (R >= threshold) else 0
-    rMax = (R + threshold + 1) if (R <= 256 - threshold - 1) else 256 # upper bound is not inclusive
-    gMin = (G - threshold) if (G >= threshold) else 0
-    gMax = (G + threshold + 1) if (G <= 256 - threshold - 1) else 256
-    bMin = (B - threshold) if (B >= threshold) else 0
-    bMax = (B + threshold+ 1 ) if (B <= 256 - threshold - 1) else 256
+    # Cast to int, as xMin and xMax are ending up as np.uint8 type without explicit cast.
+    rMin = (int(R) - threshold) if (int(R) >= threshold) else 0
+    rMax = (int(R) + threshold + 1) if (int(R) <= 256 - threshold - 1) else 256 # upper bound is not inclusive
+    gMin = (int(G) - threshold) if (int(G) >= threshold) else 0
+    gMax = (int(G) + threshold + 1) if (int(G) <= 256 - threshold - 1) else 256
+    bMin = (int(B) - threshold) if (int(B) >= threshold) else 0
+    bMax = (int(B) + threshold+ 1 ) if (int(B) <= 256 - threshold - 1) else 256
     RANGE_MASK[rMin:rMax,gMin:gMax,bMin:bMax] = True
     # must not have these MODES overwriting each other where their ranges overlap
     combinedMask = RANGE_MASK & REMAINING_TO_COLOR
