@@ -28,30 +28,21 @@ RGB_BLACK = (0,0,0)
 OUT_LENS_FILL_COLOR = RGB_BLACK
 KEY_TEXT_COLOR = RGB_WHITE
 IMG_TEXT_COLOR = RGB_BLACK
-MAX_FONT_SIZE = 32
-MIN_FONT_SIZE = 3
-FONT_TO_LENS_RATIO = (7/8)
+FONT_TO_LENS_RATIO = (2/3)
 KEY_WIDTH_TO_IMAGE_WIDTH = (3/4)
 
 ### HELPER FUNCS
 # Determine the number of lenses spanning the width and length of the image
 # Do not return fractional numbers. Only the number of whole lenses.
 def getNumLenses(imgArray, circRad):
+    # The 0th dimension is the height/y/row
+    # The 1st dimension is the width/x/column
     dims = np.shape(imgArray)
     circDiameter = circRad * 2
-    # Calc number of lenses
-    rowLenses = math.floor(dims[0] / circDiameter)
-    colLenses = math.floor(dims[1] / circDiameter)
+    # Calc number of lenses spanning one row and one column.
+    rowLenses = math.floor(dims[1] / circDiameter)
+    colLenses = math.floor(dims[0] / circDiameter)
     return (rowLenses, colLenses)
-
-# Extend imgArray to include a row at the bottom as the key
-def extendImageForKey(imArray, bufferSize, circleDiam, numKeyRows):
-    imgDims = np.shape(imArray)
-    # Put in some blank area between image and key
-    bufferArray = np.full((bufferSize, imgDims[1], 3), RGB_WHITE, dtype=np.uint8) 
-    keyRowArray = np.full((circleDiam*numKeyRows, imgDims[1], 3), RGB_WHITE, dtype=np.uint8)
-    extendedArr = np.vstack((imArray, bufferArray, keyRowArray))
-    return extendedArr
 
 # Determine how many rows of lenses we need to display the color palette
 # Return the number of keys per row and number of rows
@@ -62,21 +53,20 @@ def calcNumKeyRows(imgWidth, numColors, circleDiam):
     numRows = math.ceil(numColors/numKeysPerRow)
     return numRows, numKeysPerRow
 
-# When we annotate color numbers in the lenses, the font size should scale
-# with the size of the lens.
-def findBestFontSize(imgDraw, circleRad):
-    sizeThresh = circleRad*FONT_TO_LENS_RATIO
-    for i in range(MAX_FONT_SIZE, MIN_FONT_SIZE,-1):
-        boundingBox = imgDraw.textbbox((0,0), "0", font_size=i)
-        #width = boundingBox[2]-boundingBox[0]
-        height = boundingBox[3]-boundingBox[1]
-        if (height <= sizeThresh):
-            break;
-    return i
-
 # Take an RGB tuple an return the hex color string
 def hexColorString(rgb):
     return ('#{:02x}{:02x}{:02x}'.format(*rgb))
+
+# Label the lenses with color number
+def applyColorLabels(lensArr, fs, svgCanvas, verbose):
+    for lens in tqdm(lensArr[lensArr != None].flatten(), disable=verbose):
+        # Number the lenses for the actual image
+        centerCol = lens.tlPix[1]+math.ceil(lens.radius)
+        centerRow = lens.tlPix[0]+math.ceil(lens.radius)
+        # TAKES COL,ROW (x,y). Anchor the horizontal and vertical midpoints of the text on the given position
+        svgCanvas.append(dsvg.Text(str(lens.fillNum), fs, centerCol, centerRow, text_anchor='middle', 
+                            dominant_baseline='middle', fill=hexColorString(IMG_TEXT_COLOR)))
+
 
 
 ### MAIN ###
@@ -88,34 +78,60 @@ def hexColorString(rgb):
 def main(inImg, circleRad, coloringBook, verbose):
     OUT_LENS_FILL_COLOR = RGB_WHITE if coloringBook else RGB_BLACK
     circleDiam = int(circleRad*2)
+
     # Get a 2D array of the pixel (r,g,b) tuples
     imArray = np.asarray(inImg).copy() # copy so not readonly
-    # Establish SVG canvas
-    d = dsvg.Drawing(np.shape(imArray[0]), np.shape(imArray[1]))
-    d.append(dsvg.Rectangle(0,0,np.shape(imArray)[0],np.shape(imArray)[1],
-                            fill=hexColorString(OUT_LENS_FILL_COLOR)))
+    imArrDims = np.shape(imArray)
+
+    # Print image dimensions
+    if (verbose): print(f"imArr Width: {imArrDims[1]}\nimArr Height: {imArrDims[0]}")
+
     # Document the color palette of all colors in the image
     colorPalette, pixUniDims = np.unique(imArray.reshape(-1,3), axis=0, return_counts=True)
     if (verbose): print(f"Color Palette: {colorPalette}")
 
+    # Establish SVG canvas, allowing room for key row if coloring book
+    if (coloringBook):
+        # A buffer area between the image and the key row
+        bufferSize = circleDiam
+        numColors = len(colorPalette)
+        imgWidth = imArrDims[1]
+        numKeyRows, numKeysPerRow = calcNumKeyRows(imgWidth, numColors, circleDiam)
+        imgHeight = imArrDims[0] + bufferSize + numKeyRows*circleDiam
+        d = dsvg.Drawing(imgWidth, imgHeight)
+    else:
+        d = dsvg.Drawing(imArrDims[1], imArrDims[0])
+
+    # Fill the svg frame with white if just making an image
+    if (coloringBook == False): 
+        d.append(dsvg.Rectangle(0,0,imArrDims[0],imArrDims[1],
+                fill=hexColorString(OUT_LENS_FILL_COLOR)))
+
+
     # Find number of lenses spanning the height, width of the image
-    numLensRows, numLensCols = getNumLenses(imArray, circleRad)
-    rowOffset = (math.floor((np.shape(imArray)[0]-numLensRows*circleDiam)/2))
-    colOffset = (math.floor((np.shape(imArray)[1]-(numLensCols*circleDiam))/2))
-    lensArr = np.empty((numLensRows, numLensCols), dtype=object)
+    numLensesPerRow, numLensesPerCol = getNumLenses(imArray, circleRad)
+    if (verbose): print(f"# lenses per row: {numLensesPerRow}\n" \
+                        f"# lenses per col: {numLensesPerCol}")
+    # How many pixels are EXCLUDED from the area covered by a row or a column
+    rowOffset = (math.floor((imArrDims[1]-numLensesPerRow*circleDiam)/2))
+    colOffset = (math.floor((imArrDims[0]-(numLensesPerCol*circleDiam))/2))
+    # The number of ROWS is the number of lenses per column.
+    # The number of COLUMNS is the number of lenses per row.
+    lensArr = np.empty((numLensesPerCol, numLensesPerRow), dtype=object)
 
     # Populate lensArr by viewing the pixels which will fall under the lens
     # and documenting the window of pixels affected, the color mode, and the number
     # of this mode.
     print("CREATING LENSES...")
-    for rowLens in trange(0,numLensRows, disable=verbose):
-        for colLens in range(0,numLensCols):
+    for rowLens in trange(0,numLensesPerRow, disable=verbose):
+        for colLens in range(0,numLensesPerCol):
             # 1. Make a view of the pixels in the lensed area
-            # pixels will be specified in (row,col) form
-            tlPix = (colLens*circleDiam+colOffset,rowLens*circleDiam+rowOffset)
-            brPix = ((colLens+1)*circleDiam+colOffset,(rowLens+1)*circleDiam+rowOffset)
-            #print(f"tlPix {tlPix}, brPix {brPix}")
+            # pixels will be specified in (row,col) form, which is (y,x)
+            tlPix = (colLens*circleDiam+colOffset, rowLens*circleDiam+rowOffset)
+            brPix = ((colLens+1)*circleDiam+colOffset, (rowLens+1)*circleDiam+rowOffset)
+            if (verbose): print(f"tlPix {tlPix}, brPix {brPix}")
             imArrSection = imArray[tlPix[0]:brPix[0], tlPix[1]:brPix[1]]
+            #print(imArrSection)
 
             # 2. Flatten it and get the mode
             imArrSection = imArrSection.reshape(-1,3)
@@ -124,102 +140,56 @@ def main(inImg, circleRad, coloringBook, verbose):
 
             # Capture the data for the lens
             modeNum = PB.findPixInList(sectionMode, colorPalette)
-            lensArr[rowLens, colLens] = Lens(circleRad, tlPix, brPix, sectionMode, modeNum)
-
-    # Go ahead and blank the image before recreating it from the lenses
-    #imArray[:] = OUT_LENS_FILL_COLOR
-    ## Given that all the lenses are the same size, we can just generate the inLens and outLens
-    ## masks for one of the lenses and reuse them over and over
-    #commonInLensMask = lensArr[0][0].genInLensMask()
-    ##commonOutLensMask = lensArr[0][0].genOutLensMask()
-    #if (coloringBook): commonPerimeterLensMask = lensArr[0][0].genPerimeterLensMask()
+            lensArr[colLens, rowLens] = Lens(circleRad, tlPix, brPix, sectionMode, modeNum)
 
     # Now we can go ahead and recolor the image by looking through all the lenses
     print("RECOLORING LENSES...")
     for currLens in tqdm(lensArr.flatten(), disable=verbose):
-        ## Go ahead and grab a view of imArray so we can 0 index all our lens masks
-        #lensBoxView = imArray[currLens.tlPix[0]:currLens.brPix[0], currLens.tlPix[1]:currLens.brPix[1]]
-        ## Consider lensBoxView might be less than the size of a whole lens, and we
-        ## need to adjust the lens mask for that.
-        #boxViewDims = np.shape(lensBoxView)
-        #lensMaskDims = np.shape(commonInLensMask)
-        ##print(f"BOX DIMS: {boxViewDims}\nLENS DIMS: {lensMaskDims}")
-        #if (boxViewDims[0] == lensMaskDims[0] and boxViewDims[1] == lensMaskDims[1]):
-        #    adjInLensMask = commonInLensMask
-        #    #adjOutLensMask = commonOutLensMask
-        #    if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask
-        #else:
-        #    adjInLensMask = commonInLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
-        #    #adjOutLensMask = commonOutLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
-        #    if (coloringBook): adjPerimeterLensMask = commonPerimeterLensMask[0:boxViewDims[0], 0:boxViewDims[1]]
-
-        # Mask by what's in the lens and recolor
-        #if(coloringBook):
-        #    # Make everything white except the lens perimeter
-        #    #lensBoxView[adjInLensMask | adjOutLensMask] = OUT_LENS_FILL_COLOR
-        #    lensBoxView[adjPerimeterLensMask] = RGB_BLACK
-        #else:    
-        #    # Everything in the lens is fill color
-        #    lensBoxView[adjInLensMask] = currLens.fillColor
-        x = currLens.tlPix[0]+currLens.radius
-        y = currLens.tlPix[1]+currLens.radius
+        x = currLens.tlPix[1]+currLens.radius
+        y = currLens.tlPix[0]+currLens.radius
         strokeCol = 'black' if (coloringBook) else 'none'
-        # SOMETHING IS WRONG WITH Y AND X REVERSED
-        d.append(dsvg.Circle(y,x,currLens.radius,fill=hexColorString(currLens.fillColor), 
+        d.append(dsvg.Circle(x,y,currLens.radius,fill=hexColorString(currLens.fillColor), 
                              stroke_width=currLens.perimeterWidth, stroke=strokeCol))
 
     # If doing a coloring book image, add the key row at the bottom
     # and then label the lenses with numbers
     if (coloringBook):
-        # Add pixels to the bottom of the image for the key row
-        bufferSize = circleDiam
-        numColors = len(colorPalette)
-        imgWidth = np.shape(imArray)[1]
-        numKeyRows, numKeysPerRow = calcNumKeyRows(imgWidth, numColors, circleDiam)
-        imArray = extendImageForKey(imArray, bufferSize, circleDiam, numKeyRows)
         keyRowLenses = np.empty((numKeyRows,numKeysPerRow), dtype=object)
         # The key row will be centered, not beginning at left edge of image
         if (numKeyRows == 1):
             keyRowWidth = circleDiam*numColors
             remainingSpace = imgWidth-keyRowWidth
-            colOffset = math.ceil(remainingSpace/2)
+            keyRowColOffset = math.ceil(remainingSpace/2)
         else:
-            colOffset = math.ceil((imgWidth*(1-KEY_WIDTH_TO_IMAGE_WIDTH))/2)
+            keyRowColOffset = math.ceil((imgWidth*(1-KEY_WIDTH_TO_IMAGE_WIDTH))/2)
         # Set up the lenses
         print("CREATING COLOR KEY...")
         for colorIter in trange(0,numColors, disable=verbose):
             currentKeyRow = math.floor(colorIter/numKeysPerRow)
             keyIndexInRow = colorIter % numKeysPerRow
-            tlPix = (np.shape(imArray)[0]-circleDiam*(numKeyRows-currentKeyRow), colOffset+keyIndexInRow*circleDiam)
+            # Pixels are specified in row, col (y,x) form
+            tlPix = (imgHeight-circleDiam*(numKeyRows-currentKeyRow), keyRowColOffset+keyIndexInRow*circleDiam)
             brPix = (tlPix[0]+circleDiam, tlPix[1]+circleDiam)
             keyRowLenses[currentKeyRow][keyIndexInRow] = Lens(circleRad, tlPix, brPix, colorPalette[colorIter], colorIter)
 
         # Color the key row
         for keyLens in keyRowLenses[keyRowLenses != None].flatten(): #ignore uninitialized lenses at end of key
-            imArray[keyLens.tlPix[0]:keyLens.brPix[0], keyLens.tlPix[1]:keyLens.brPix[1]] = keyLens.fillColor
-
+            # For rectangles, specify the (x,y) of top left corner, not center as with circles
+            x = keyLens.tlPix[1]
+            y = keyLens.tlPix[0]
+            strokeCol = 'none'
+            d.append(dsvg.Rectangle(x,y,keyLens.diameter, keyLens.diameter, fill=hexColorString(keyLens.fillColor), 
+                                         stroke_width=keyLens.perimeterWidth, stroke=strokeCol))
+            
         # Do all the color number annotation
-        imgForText = Image.fromarray(imArray)
-        imgDraw = ImageDraw.Draw(imgForText)
-        fontSize = findBestFontSize(imgDraw, circleRad)
+        fontSize = math.floor(lensArr[0][0].diameter*FONT_TO_LENS_RATIO)
         if (verbose): print(f"FONT SIZE: {fontSize}")
         print("ANNOTATING COLOR NUMBERS...")
-        for currLens in tqdm(lensArr.flatten(), disable=verbose):
-            # Number the lenses for the actual image
-            centerCol = currLens.tlPix[1]+math.ceil(currLens.radius)
-            centerRow = currLens.tlPix[0]+math.ceil(currLens.radius)
-            # DRAW TAKES COL,ROW. Anchor the horizontal and vertical midpoints of the text on the given position
-            imgDraw.text((centerCol, centerRow), str(currLens.fillNum), IMG_TEXT_COLOR, anchor="mm", font_size=fontSize)
-        for keyLens in keyRowLenses[keyRowLenses != None].flatten():
-            # Number the lenses for the key row
-            centerCol = keyLens.tlPix[1]+math.ceil(keyLens.radius)
-            centerRow = keyLens.tlPix[0]+math.ceil(keyLens.radius)
-            imgDraw.text((centerCol, centerRow), str(keyLens.fillNum), KEY_TEXT_COLOR, anchor="mm", font_size=fontSize)
+        applyColorLabels(lensArr, fontSize, d, verbose)
+        applyColorLabels(keyRowLenses, fontSize, d, verbose)
         
-        # Update imArray to include all the annotation
-        imArray = np.asarray(imgForText).copy()
-
     d.save_svg('example.svg')
+    d.save_svg('example.png')
     return imArray
 
 # For execution as main module

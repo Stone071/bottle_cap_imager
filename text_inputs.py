@@ -22,6 +22,13 @@ def getImagesInDir(directory_path):
             imgs.append(file)
     return imgs
 
+# Take the output of getImagesInDir and return a string of all available images
+def imageListAsString(posixPathList):
+    allFiles = ""
+    for img in posixPathList:
+        allFiles+=(f" - {img.name}\n")
+    return allFiles
+
 # Returns the index in sys.argv[] containing the value for the string desired argument
 def getArgIndx(strArg):
     retVal = None

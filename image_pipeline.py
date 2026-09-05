@@ -38,13 +38,18 @@ if __name__=="__main__":
           f"Lens Size: {LENS_SIZE}\n"  \
           f"Coloring Book: {COLORING_BOOK}\n" \
           "Selected Images:")
-    for img in IMAGE_FILES:
-        print(f" - {img.name}")
+    print(TI.imageListAsString(IMAGE_FILES))
         
     for fileName in IMAGE_FILES:
         print(f"\nPROCESSING FILE: {fileName}")
         # Open image and rotate if exif data specifies so
-        inImg = ImageOps.exif_transpose(Image.open(fileName))
+        try:
+            inImg = ImageOps.exif_transpose(Image.open(fileName))
+        except FileNotFoundError:
+            print(f"ERROR: {fileName} could not be located.\n" \
+                f"Available Files:\n" \
+                f"{TI.imageListAsString(TI.getImagesInDir(IMAGES_DIR))}")
+            exit()
         # Simplify the colors, save the new image
         threshSavePath = Path(f"{OUTPUT_DIR}/{fileName.stem}-thresh{COLOR_THRESH}.PNG")
         if Path(threshSavePath).is_file():
