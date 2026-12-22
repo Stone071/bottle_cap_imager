@@ -91,20 +91,20 @@ def main(inImg, circleRad, coloringBook, verbose):
     if (verbose): print(f"Color Palette: {colorPalette}")
 
     # Establish SVG canvas, allowing room for key row if coloring book
+    imgWidth = imArrDims[1]
+    imgHeight = imArrDims[0]
     if (coloringBook):
         # A buffer area between the image and the key row
         bufferSize = circleDiam
         numColors = len(colorPalette)
-        imgWidth = imArrDims[1]
         numKeyRows, numKeysPerRow = calcNumKeyRows(imgWidth, numColors, circleDiam)
         imgHeight = imArrDims[0] + bufferSize + numKeyRows*circleDiam
-        d = dsvg.Drawing(imgWidth, imgHeight)
-    else:
-        d = dsvg.Drawing(imArrDims[1], imArrDims[0])
+    
+    d = dsvg.Drawing(imgWidth, imgHeight)
 
-    # Fill the svg frame with white if just making an image
+    # Fill the svg frame a fill color if just making an image
     if (coloringBook == False): 
-        d.append(dsvg.Rectangle(0,0,imArrDims[0],imArrDims[1],
+        d.append(dsvg.Rectangle(0,0,imgWidth,imgHeight,
                 fill=hexColorString(OUT_LENS_FILL_COLOR)))
 
 
@@ -148,7 +148,10 @@ def main(inImg, circleRad, coloringBook, verbose):
         x = currLens.tlPix[1]+currLens.radius
         y = currLens.tlPix[0]+currLens.radius
         strokeCol = 'black' if (coloringBook) else 'none'
-        d.append(dsvg.Circle(x,y,currLens.radius,fill=hexColorString(currLens.fillColor), 
+        fillColor = currLens.fillColor
+        if (coloringBook):
+            fillColor = 'none'
+        d.append(dsvg.Circle(x,y,currLens.radius,fill=hexColorString(fillColor), 
                              stroke_width=currLens.perimeterWidth, stroke=strokeCol))
 
     # If doing a coloring book image, add the key row at the bottom
@@ -180,17 +183,15 @@ def main(inImg, circleRad, coloringBook, verbose):
             strokeCol = 'none'
             d.append(dsvg.Rectangle(x,y,keyLens.diameter, keyLens.diameter, fill=hexColorString(keyLens.fillColor), 
                                          stroke_width=keyLens.perimeterWidth, stroke=strokeCol))
-            
+        
         # Do all the color number annotation
         fontSize = math.floor(lensArr[0][0].diameter*FONT_TO_LENS_RATIO)
         if (verbose): print(f"FONT SIZE: {fontSize}")
         print("ANNOTATING COLOR NUMBERS...")
         applyColorLabels(lensArr, fontSize, d, verbose)
         applyColorLabels(keyRowLenses, fontSize, d, verbose)
-        
-    d.save_svg('example.svg')
-    d.save_svg('example.png')
-    return imArray
+
+    return d
 
 # For execution as main module
 if __name__ == "__main__":
@@ -208,7 +209,8 @@ if __name__ == "__main__":
         f"Selected Image: {FILE_PATH.name}")
     
     inImg = ImageOps.exif_transpose(Image.open(FILE_PATH))
-    outArr = main(inImg, LENS_SIZE, COLORING_BOOK, VERBOSE_MODE)
+    outSvg = main(inImg, LENS_SIZE, COLORING_BOOK, VERBOSE_MODE)
     inImg.close()
-    outImg = Image.fromarray(outArr)
-    outImg.show()
+    outSvg.save_svg('example.svg')
+    #outImg = Image.fromarray(outArr)
+    #outImg.show()
